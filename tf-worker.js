@@ -61,18 +61,42 @@ async function snapshot(env) {
   return { date, time, at: new Date().toISOString(), pnl, status, statusError };
 }
 
+const samePnl = (a, b) => !!a && !!b && IDS.every((id) => (a[id] ?? null) === (b[id] ?? null));
+const isWeekend = (date) => { const w = new Date(date + "T00:00:00Z").getUTCDay(); return w === 0 || w === 6; };
+
+// Drops rows that are a stale carry-over of the previous trading day (same P&L
+// for every part) and weekend rows. Self-heals history saved before the fix.
+function cleanDays(days) {
+  const out = [];
+  for (const d of [...(days || [])].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    if (isWeekend(d.date)) continue;
+    const prev = out[out.length - 1];
+    if (prev && samePnl(prev.pnl, d.pnl)) continue;
+    out.push(d);
+  }
+  return out;
+}
+
 async function loadState(env) {
-  const s = await env.TF.get(STATE_KEY, "json");
-  return s || JSON.parse(JSON.stringify(initial));
+  const s = (await env.TF.get(STATE_KEY, "json")) || JSON.parse(JSON.stringify(initial));
+  s.days = cleanDays(s.days);
+  if (s.latest && !s.days.some((d) => d.date === s.latest.date)) { s.latest = null; s.intraday = []; }
+  return s;
 }
 const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+const MARKET_OPEN = 9 * 60 + 15;
 
 // Same rules as the old GitHub job: "latest" only moves when a part has P&L.
+// Readings before 09:15 IST or on weekends still show the previous session's
+// P&L, so they never create a row for the new date.
 function apply(state, s, force) {
   state.lastCheck = { at: s.at, date: s.date, time: s.time, status: s.status, statusError: s.statusError };
   state.lastError = null;
+  if (isWeekend(s.date) || mins(s.time) < MARKET_OPEN) return false;
   const traded = IDS.some((id) => s.pnl[id] != null && s.pnl[id] !== 0);
   if (!traded) return false;
+  const prevDay = (state.days || []).filter((d) => d.date < s.date).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  if (prevDay && samePnl(prevDay.pnl, s.pnl)) return false;
   if (!state.latest || state.latest.date !== s.date) state.intraday = [];
   state.latest = s;
   const total = IDS.reduce((a, id) => a + (s.pnl[id] || 0), 0);
