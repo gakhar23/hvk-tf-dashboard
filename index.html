@@ -76,6 +76,25 @@ select{font:inherit;padding:5px 8px;border-radius:8px;border:1px solid var(--lin
 .tile .alt{font-size:12px;font-weight:600;font-family:"JetBrains Mono",monospace}
 .unit,.win{font-size:12px;padding:4px 6px}
 .ctl{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.pfbar[hidden],.pfstats[hidden],#pfDDBox[hidden]{display:none!important}
+.pfbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px}
+.pflbl{font-size:13px;color:var(--muted);font-weight:600}
+.pfpicks{display:flex;flex-wrap:wrap;gap:6px}
+.pfpick{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);color:var(--muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.pfpick i{width:9px;height:9px;border-radius:50%;background:var(--c);opacity:.35}
+.pfpick.on{border-color:var(--c);color:var(--ink);background:color-mix(in srgb,var(--c) 12%,var(--card))}
+.pfpick.on i{opacity:1}
+.pfq{display:inline-flex;gap:4px}.pfq button{font:inherit;font-size:12px;padding:5px 9px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--muted);cursor:pointer}
+.pfcap{margin-left:auto;font-size:12px;color:var(--muted)}
+.pfstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:0 0 12px}
+.pfstats .k{background:var(--soft);border-radius:10px;padding:9px 11px}
+.pfstats .k b{display:block;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.pfstats .k span{display:block;font-size:17px;font-weight:700;margin-top:3px}
+.pfstats .k span span,.pfstats .k span em{display:inline;font-style:normal}.pfstats .k span em{color:var(--muted);font-weight:500}
+.pfstats .k small{display:block;font-size:11.5px;color:var(--muted);margin-top:1px}
+.pfstats .k.dd{background:color-mix(in srgb,var(--neg) 10%,var(--card))}
+.pfddh{margin:12px 0 4px}.pfddh h3{font-size:14px;margin:0}
+.chartbox.xs{height:150px}
 .card .row h2{margin:0}
 .card>.row{margin-bottom:10px}
 .empty{display:none;position:absolute;inset:0;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--muted);font-size:13px}
@@ -174,7 +193,17 @@ table.corr td.diag{background:var(--soft);color:var(--muted)}
     <div class="card"><div class="row"><h2>Key numbers (all history)</h2><select class="unit" data-sec="kpi" aria-label="Show as"><option value="amt">₹ Amount</option><option value="pct">% of capital</option></select></div><div class="scroll"><table id="kpi"></table></div></div>
   </section>
 
-  <section class="card"><div class="row"><h2>Equity curves — cumulative P&amp;L</h2><select class="unit" data-sec="eq" aria-label="Show as"><option value="amt">₹ Amount</option><option value="pct">% of capital</option></select></div><div class="chartbox"><canvas id="cEq"></canvas></div></section>
+  <section class="card">
+    <div class="row"><h2 id="eqT">Equity curves — cumulative P&amp;L</h2><span class="ctl"><select id="eqView" aria-label="View"><option value="all">All parts + Combined</option><option value="pf">Build my portfolio</option></select><select class="unit" data-sec="eq" aria-label="Show as"><option value="amt">₹ Amount</option><option value="pct">% of capital</option></select></span></div>
+    <div id="pfBar" class="pfbar" hidden>
+      <span class="pflbl">Pick parts:</span><span id="pfPicks" class="pfpicks"></span>
+      <span class="pfq"><button data-pf="all">All 5</button><button data-pf="none">Clear</button></span>
+      <span class="pfcap" id="pfCap"></span>
+    </div>
+    <div id="pfStats" class="pfstats" hidden></div>
+    <div class="chartbox"><canvas id="cEq"></canvas><div id="pfEmpty" class="empty" style="display:none">Pick at least one part to build a portfolio.</div></div>
+    <div id="pfDDBox" hidden><div class="row pfddh"><h3>Portfolio drawdown from peak</h3><span class="muted" id="pfDDNote"></span></div><div class="chartbox xs"><canvas id="cPfDD"></canvas></div></div>
+  </section>
 
   <section class="grid two">
     <div class="card"><div class="row"><h2>Combined drawdown from peak</h2><select class="unit" data-sec="dd" aria-label="Show as"><option value="amt">₹ Amount</option><option value="pct">% of capital</option></select></div><div class="chartbox sm"><canvas id="cDD"></canvas></div></div>
@@ -404,9 +433,9 @@ function render(data){
   const rows=[[PCT?"Total return":"Total P&L",(s,c)=>`<span class="${cls(s.pnl)}">${V(s.pnl,c,1)}</span>`],...(PCT?[]:[["ROI on capital",s=>pct(s.roi)]]),["Win rate",s=>pct(s.wr)],["Profit factor",s=>s.pf?.toFixed(2)??"—"],["Sharpe (ann.)",s=>s.sh?.toFixed(2)??"—"],["Max drawdown",(s,c)=>`<span class="neg">${V(s.mdd,c)}</span>`],["Current drawdown",(s,c)=>s.cur<0?`<span class="neg">${V(s.cur,c)}</span>`:"At peak"],["Best day",(s,c)=>V(s.best,c)],["Worst day",(s,c)=>V(s.worst,c)]];
   document.getElementById("kpi").innerHTML=`<thead><tr><th></th>${NAMES.map((n,k)=>`<th style="color:${C[k]}">${n.replace("TF Part ","P")}</th>`).join("")}</tr></thead><tbody>${rows.map(([l,f])=>`<tr><td>${l}</td>${st.map((s,k)=>`<td>${f(s,k<5?CAP:CAP*5)}</td>`).join("")}</tr>`).join("")}</tbody>`;
 
-  // equity
+  // equity: "All parts + Combined" or "Build my portfolio"
   PCT=isP("eq");
-  mk("cEq",{type:"line",data:{labels,datasets:S.map((x,k)=>({label:NAMES[k],data:SC(cum(x),k<5?CAP:CAP*5),borderColor:C[k],backgroundColor:C[k],borderWidth:k===5?3:1.8,pointRadius:0,spanGaps:false}))},options:baseOpts()});
+  renderEq(S,labels,C);
 
   // drawdown
   PCT=isP("dd");
@@ -445,6 +474,60 @@ function render(data){
   PCT=GLOBAL;
   renderCorr(S,labels);
 }
+// ---- Portfolio builder (equity card) ----
+let PF=[0,1,2,3,4]; try{const v=JSON.parse(localStorage.getItem("hvk_pf"));if(Array.isArray(v))PF=v.filter(k=>k>=0&&k<5)}catch(e){}
+let EQV="all"; try{EQV=localStorage.getItem("hvk_eqv")||"all"}catch(e){}
+const savePf=()=>{try{localStorage.setItem("hvk_pf",JSON.stringify(PF));localStorage.setItem("hvk_eqv",EQV)}catch(e){}};
+function ddInfo(c){ // c = cumulative series. Max DD, when it happened, current DD, longest time under water
+  let pk=0,mdd=0,mI=-1,uw=0,maxUw=0;
+  const dd=c.map((v,i)=>{if(v==null)return null;if(v>=pk){pk=v;uw=0}else{uw++;maxUw=Math.max(maxUw,uw)}const d=v-pk;if(d<mdd){mdd=d;mI=i}return d});
+  return {dd,mdd,mI,cur:dd.length?dd[dd.length-1]:0,maxUw,uw};
+}
+function renderEq(S,labels,C){
+  document.getElementById("eqView").value=EQV;
+  const pfMode=EQV==="pf";
+  ["pfBar","pfStats","pfDDBox"].forEach(id=>document.getElementById(id).hidden=!pfMode);
+  document.getElementById("eqT").textContent=pfMode?"My portfolio — cumulative P&L":"Equity curves — cumulative P&L";
+  document.getElementById("pfEmpty").style.display="none";
+  if(!pfMode){
+    mk("cEq",{type:"line",data:{labels,datasets:S.map((x,k)=>({label:NAMES[k],data:SC(cum(x),k<5?CAP:CAP*5),borderColor:C[k],backgroundColor:C[k],borderWidth:k===5?3:1.8,pointRadius:0,spanGaps:false}))},options:baseOpts()});
+    return;
+  }
+  // picker chips
+  document.getElementById("pfPicks").innerHTML=STRATS.map(([id,nm,v],k)=>`<button class="pfpick${PF.includes(k)?" on":""}" data-k="${k}" style="--c:${css(v)}" aria-pressed="${PF.includes(k)}"><i></i>${nm.replace("TF ","")}</button>`).join("");
+  const n=PF.length, cap=CAP*n;
+  document.getElementById("pfCap").textContent=n?`Capital: ${inr(cap)} (₹4L × ${n})`:"";
+  if(!n){
+    if(charts.cEq)charts.cEq.destroy(),delete charts.cEq; if(charts.cPfDD)charts.cPfDD.destroy(),delete charts.cPfDD;
+    document.getElementById("pfEmpty").style.display="flex"; document.getElementById("pfStats").innerHTML=""; document.getElementById("pfDDBox").hidden=true; return;
+  }
+  // portfolio daily P&L = sum of picked parts
+  const ks=[...PF].sort();
+  const daily=labels.map((_,i)=>{let t=0,any=false;for(const k of ks){const v=S[k][i];if(v!=null){t+=v;any=true}}return any?t:null});
+  const c=cum(daily), st=stats(daily,cap), d=ddInfo(c);
+  // chart: portfolio curve (bold) + the picked parts (thin, faded)
+  const ds=[{label:"My portfolio",data:SC(c,cap),borderColor:C[5],backgroundColor:C[5],borderWidth:3,pointRadius:0,fill:false,order:0}];
+  if(n>1) ks.forEach(k=>ds.push({label:NAMES[k],data:SC(cum(S[k]),CAP),borderColor:C[k]+"88",backgroundColor:C[k],borderWidth:1.3,pointRadius:0,order:1}));
+  if(d.mI>=0) ds.push({label:"Max drawdown",type:"scatter",data:labels.map((_,i)=>i===d.mI?(PCT?c[i]/cap:c[i]):null),pointRadius:6,pointStyle:"triangle",rotation:180,backgroundColor:css("--neg"),borderColor:css("--neg"),showLine:false});
+  mk("cEq",{type:"line",data:{labels,datasets:ds},options:baseOpts()});
+  // drawdown chart
+  mk("cPfDD",{type:"line",data:{labels,datasets:[{label:"Drawdown",data:SC(d.dd,cap),borderColor:css("--neg"),backgroundColor:css("--neg-bg"),fill:"origin",pointRadius:0,borderWidth:1.5}]},options:baseOpts(false)});
+  const ddPct=v=>(v/cap*100).toFixed(2)+"%";
+  document.getElementById("pfDDNote").textContent=`% is of ${inr(cap)} capital`;
+  // stats strip
+  const k=(t,v,sub,cl="")=>`<div class="k ${cl}"><b>${t}</b><span>${v}</span>${sub?`<small>${sub}</small>`:""}</div>`;
+  document.getElementById("pfStats").innerHTML=[
+    k("Total P&L",`<span class="${cls(st.pnl)}">${inr(st.pnl)}</span>`,`${sp(st.roi)} on capital`),
+    k("Max drawdown",`<span class="neg">${d.mdd<0?ddPct(d.mdd).replace("-","−"):"0.00%"}</span>`,d.mdd<0?`${inr(d.mdd)} · ${fmtD(labels[d.mI])}`:"No drawdown yet","dd"),
+    k("Current drawdown",d.cur<0?`<span class="neg">${ddPct(d.cur).replace("-","−")}</span>`:`<span class="pos">At peak</span>`,d.cur<0?`${inr(d.cur)} · ${d.uw} trading days`:"New high on the latest day","dd"),
+    k("Longest under water",`${d.maxUw} days`,"Trading days below a previous peak"),
+    k("Return / max DD",d.mdd<0?(st.pnl/-d.mdd).toFixed(2)+"×":"—","Profit earned per ₹1 of worst fall"),
+  ].join("");
+}
+document.getElementById("eqView").onchange=e=>{EQV=e.target.value;savePf();lastData&&render(lastData)};
+document.getElementById("pfPicks").onclick=e=>{const b=e.target.closest(".pfpick");if(!b)return;const k=+b.dataset.k;PF=PF.includes(k)?PF.filter(x=>x!==k):[...PF,k];savePf();lastData&&render(lastData)};
+document.querySelector(".pfq").onclick=e=>{const a=e.target.dataset.pf;if(!a)return;PF=a==="all"?[0,1,2,3,4]:[];savePf();lastData&&render(lastData)};
+
 function pearson(a,b){
   const x=[],y=[]; for(let i=0;i<a.length;i++) if(a[i]!=null&&b[i]!=null){x.push(+a[i]);y.push(+b[i])}
   const n=x.length; if(n<3) return {r:null,n};
